@@ -1,7 +1,10 @@
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, ReplyKeyboardRemove
+
+import texts
+from app.states import BookingForm
 
 
 async def edit_screen(
@@ -29,6 +32,25 @@ async def current_screen(callback: CallbackQuery, state: FSMContext) -> bool:
         isinstance(callback.message, Message)
         and callback.message.message_id == data.get("screen_id")
     )
+
+
+async def close_phone_prompt(message: Message, prompt_id: int, notice: str) -> None:
+    await message.answer(notice, reply_markup=ReplyKeyboardRemove())
+    try:
+        await message.bot.delete_message(chat_id=message.chat.id, message_id=prompt_id)
+    except TelegramBadRequest as error:
+        reason = error.message.lower()
+        if "message to delete not found" not in reason and "message can't be deleted" not in reason:
+            raise
+
+
+async def reset_form(message: Message, state: FSMContext) -> bool:
+    waiting_for_phone = await state.get_state() == BookingForm.phone.state
+    data = await state.get_data() if waiting_for_phone else {}
+    await state.clear()
+    if waiting_for_phone:
+        await close_phone_prompt(message, data["screen_id"], texts.CANCELLED)
+    return waiting_for_phone
 
 
 async def show_form(

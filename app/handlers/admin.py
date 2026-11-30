@@ -11,7 +11,7 @@ import texts
 from app.database import Database
 from app.keyboards import BACK_MENU, OwnerAction, grid_keyboard, keyboard
 from app.schedule import SLOT_STEP, clock_label, dates_from, studio_now
-from app.screens import current_screen, edit_screen, show_form
+from app.screens import current_screen, edit_screen, reset_form, show_form
 from app.services.integrations import booking_webhook, bookings_csv
 from app.states import BlockForm
 
@@ -54,14 +54,14 @@ def calendar(first: date, select: str, navigate: str, earliest: date = date.min)
 
 @router.message(Command("admin", "crm"))
 async def owner_command(message: Message, state: FSMContext) -> None:
-    await state.clear()
+    await reset_form(message, state)
     await message.answer(texts.OWNER_HOME, reply_markup=owner_keyboard())
 
 
 @router.callback_query(F.data == "owner")
 async def owner_home(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
     await callback.answer()
-    await state.clear()
+    await reset_form(callback.message, state)
     await edit_screen(
         bot, callback.message.chat.id, callback.message.message_id, texts.OWNER_HOME, owner_keyboard(),
     )
@@ -76,7 +76,7 @@ async def owner_calendar(
         await callback.answer(texts.EXPIRED_BUTTON)
         return
     await callback.answer()
-    await state.clear()
+    await reset_form(callback.message, state)
     await edit_screen(
         bot, callback.message.chat.id, callback.message.message_id, texts.CHOOSE_OWNER_DAY,
         calendar(date.fromordinal(first), "day", "calendar"),
@@ -91,7 +91,7 @@ async def owner_day(
         await callback.answer(texts.EXPIRED_BUTTON)
         return
     await callback.answer()
-    await state.clear()
+    await reset_form(callback.message, state)
     day = date.fromordinal(callback_data.value)
     rows = await db.owner_bookings(callback.from_user.id, day)
     page = min(callback_data.page, max(0, (len(rows) - 1) // PAGE_SIZE))
@@ -131,7 +131,7 @@ async def owner_manage(
         await callback.answer(texts.BOOKING_UNAVAILABLE, show_alert=True)
         return
     await callback.answer()
-    await state.clear()
+    await reset_form(callback.message, state)
     day = date.fromisoformat(row["visit_date"])
     back_to_day = owner_button(texts.BACK_DAY, "day", day.toordinal(), callback_data.page)
     if action == "webhook":
@@ -162,7 +162,7 @@ async def owner_manage(
 @router.callback_query(OwnerAction.filter(F.action == "block"))
 async def block_start(callback: CallbackQuery, state: FSMContext, bot: Bot, db: Database) -> None:
     await callback.answer()
-    await state.clear()
+    await reset_form(callback.message, state)
     masters = [
         owner_button(master["name"], "blockmaster", master["id"]) for master in await db.masters()
     ]
@@ -260,7 +260,7 @@ async def block_slot(
 @router.callback_query(OwnerAction.filter(F.action == "stats"))
 async def analytics(callback: CallbackQuery, state: FSMContext, bot: Bot, db: Database) -> None:
     await callback.answer()
-    await state.clear()
+    await reset_form(callback.message, state)
     await edit_screen(
         bot, callback.message.chat.id, callback.message.message_id,
         texts.ANALYTICS.format(**await db.analytics(callback.from_user.id)),

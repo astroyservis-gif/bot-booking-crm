@@ -1,9 +1,9 @@
 Use Python 3.12+ and aiogram 3.x with asynchronous handlers.
 Keep user-visible messages and button labels in texts.py.
-Use only InlineKeyboardMarkup (no ReplyKeyboardMarkup).
+Use InlineKeyboardMarkup for navigation. Use a reply keyboard only to request a Telegram contact or cancel that input.
 Use parse_mode="HTML" and escape user-provided text when rendering messages.
-Update interactive screens using edit_text (Bot.edit_message_text when only the message ID is available).
-Require explicit consent under Federal Law No. 152-FZ before collecting contacts and save final consent_at with bookings and leads.
+Update inline navigation screens using edit_text. Send a new phone prompt and a new booking preview after the user's input.
+Require explicit consent under Federal Law No. 152-FZ before collecting contacts and save consent_at with bookings and leads.
 Customize the consent text for the actual data operator, contact details, and processing purposes before public deployment.
 Read secrets only through config.py. Never commit .env or log tokens.
 Use parameterized SQLite queries and preserve user data in migrations.

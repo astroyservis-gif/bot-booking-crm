@@ -10,7 +10,7 @@ import texts
 from app.database import Database
 from app.keyboards import BACK_MENU, keyboard, main_keyboard
 from app.schedule import utc_timestamp
-from app.screens import current_screen, edit_screen, show_form
+from app.screens import current_screen, edit_screen, reset_form, show_form
 from app.services.contacts import valid_contact
 from app.services.notifier import notify_lead
 from app.states import LeadForm
@@ -26,7 +26,7 @@ router.callback_query.filter(
 @router.callback_query(F.data == "lead")
 async def start(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
     await callback.answer()
-    await state.clear()
+    await reset_form(callback.message, state)
     await show_form(callback.message, bot, state, LeadForm.niche, texts.ASK_NICHE, keyboard(BACK_MENU))
 
 

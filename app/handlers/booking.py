@@ -5,13 +5,13 @@ from uuid import uuid4
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 import texts
 from app.database import Database
-from app.keyboards import BACK_MENU, BookingChoice, ClientAction, grid_keyboard, keyboard
+from app.keyboards import BACK_MENU, BookingChoice, ClientAction, grid_keyboard, keyboard, phone_keyboard
 from app.schedule import BOOKING_DAYS, clock_label, dates_from, studio_now, utc_timestamp
-from app.screens import current_screen, edit_screen, show_form
+from app.screens import close_phone_prompt, current_screen, edit_screen, reset_form, show_form
 from app.services.contacts import normalize_phone
 from app.states import BookingForm
 
@@ -39,17 +39,19 @@ async def check_screen(callback: CallbackQuery, state: FSMContext) -> bool:
     return True
 
 
+async def service_keyboard(db: Database) -> InlineKeyboardMarkup:
+    return keyboard(*[
+        (texts.SERVICE_LINE.format(**row), BookingChoice(action="service", value=row["id"]).pack())
+        for row in await db.services()
+    ], BACK_MENU)
+
+
 @router.callback_query(F.data == "book")
 async def start(callback: CallbackQuery, state: FSMContext, bot: Bot, db: Database) -> None:
     await callback.answer()
-    await state.clear()
-    services = await db.services()
+    await reset_form(callback.message, state)
     await show_form(
-        callback.message, bot, state, BookingForm.service, texts.CHOOSE_SERVICE,
-        keyboard(*[
-            (texts.SERVICE_LINE.format(**row), BookingChoice(action="service", value=row["id"]).pack())
-            for row in services
-        ], BACK_MENU),
+        callback.message, bot, state, BookingForm.service, texts.CHOOSE_SERVICE, await service_keyboard(db),
     )
 
 
@@ -149,6 +151,14 @@ async def select_slot(
     if callback_data.value not in slots:
         await show_slots(callback.message, state, bot, db, day, texts.SLOT_TAKEN)
         return
+    if data.get("phone"):
+        request_id = uuid4().hex
+        body, markup = await booking_preview(db, data, callback_data.value, data["phone"], request_id)
+        await show_form(
+            callback.message, bot, state, BookingForm.confirm, body, markup,
+            start=callback_data.value, request_id=request_id,
+        )
+        return
     await show_form(
         callback.message, bot, state, BookingForm.consent,
         texts.ASK_BOOKING_CONSENT + "\n\n" + texts.BOOKING_CONSENT,
@@ -160,39 +170,56 @@ async def select_slot(
 async def consent(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
     if await check_screen(callback, state):
         await callback.answer()
-        await show_form(callback.message, bot, state, BookingForm.name, texts.ASK_NAME, keyboard(BACK_MENU))
+        await show_form(
+            callback.message, bot, state, BookingForm.name, texts.ASK_NAME, keyboard(BACK_MENU),
+            consent_at=utc_timestamp(),
+        )
 
 
 @router.message(BookingForm.name)
-async def enter_name(message: Message, state: FSMContext, bot: Bot) -> None:
+async def enter_name(message: Message, state: FSMContext) -> None:
     name = " ".join((message.text or "").split())
     if not 2 <= len(name) <= 80 or not any(character.isalpha() for character in name):
         await message.answer(texts.NAME_INVALID)
         return
-    await show_form(message, bot, state, BookingForm.phone, texts.ASK_PHONE, keyboard(BACK_MENU), name=name)
+    prompt = await message.answer(texts.ASK_PHONE, reply_markup=phone_keyboard())
+    await state.update_data(name=name, screen_id=prompt.message_id)
+    await state.set_state(BookingForm.phone)
 
 
-@router.message(BookingForm.phone)
-async def enter_phone(message: Message, state: FSMContext, bot: Bot, db: Database) -> None:
-    phone = normalize_phone((message.text or "").strip())
+@router.message(BookingForm.phone, F.contact)
+@router.message(BookingForm.phone, ~F.contact)
+async def enter_phone(message: Message, state: FSMContext, db: Database) -> None:
+    contact = message.contact
+    if contact is not None and contact.user_id is not None and contact.user_id != message.from_user.id:
+        await message.answer(texts.OTHER_CONTACT)
+        return
+    number = "+" + contact.phone_number.strip().lstrip("+") if contact else (message.text or "").strip()
+    phone = normalize_phone(number)
     if phone is None:
         await message.answer(texts.PHONE_INVALID)
         return
     data = await state.get_data()
+    await close_phone_prompt(message, data["screen_id"], texts.PHONE_ACCEPTED)
+    request_id = uuid4().hex
+    body, markup = await booking_preview(db, data, data["start"], phone, request_id)
+    screen = await message.answer(body, reply_markup=markup)
+    await state.update_data(screen_id=screen.message_id, phone=phone, request_id=request_id)
+    await state.set_state(BookingForm.confirm)
+
+
+async def booking_preview(
+    db: Database, data: dict, start: int, phone: str, request_id: str,
+) -> tuple[str, InlineKeyboardMarkup]:
     service = await db.service(data["service_id"])
     master = await db.master(data["master_id"]) if data["master_id"] else None
-    request_id = uuid4().hex
     body = texts.BOOKING_PREVIEW.format(
         service=escape(service["name"]), price=service["price"],
-        day=date.fromisoformat(data["day"]).strftime("%d.%m.%Y"), time=clock_label(data["start"]),
+        day=date.fromisoformat(data["day"]).strftime("%d.%m.%Y"), time=clock_label(start),
         master=escape(master["name"]) if master else texts.ANY_MASTER,
-        name=escape(data["name"]), phone=escape(phone), consent=texts.BOOKING_CONSENT,
+        name=escape(data["name"]), phone=escape(phone),
     )
-    await show_form(
-        message, bot, state, BookingForm.confirm, body,
-        keyboard((texts.CONFIRM_BOOKING, f"book:save:{request_id}"), BACK_MENU),
-        phone=phone, request_id=request_id,
-    )
+    return body, keyboard((texts.CONFIRM_BOOKING, f"book:save:{request_id}"), BACK_MENU)
 
 
 @router.callback_query(BookingForm.confirm, F.data.startswith("book:save:"))
@@ -207,7 +234,7 @@ async def confirm(callback: CallbackQuery, state: FSMContext, bot: Bot, db: Data
     day = date.fromisoformat(data["day"])
     row = await db.create_booking(
         data["request_id"], callback.from_user.id, data["service_id"], data["master_id"], day,
-        data["start"], data["name"], data["phone"], utc_timestamp(),
+        data["start"], data["name"], data["phone"], data["consent_at"],
     )
     if row is None:
         if day < studio_now().date():

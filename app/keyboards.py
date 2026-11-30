@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from aiogram.filters.callback_data import CallbackData
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 from pydantic import Field
 
 import texts
@@ -53,4 +53,15 @@ def main_keyboard() -> InlineKeyboardMarkup:
         (texts.STUDIO, "studio"),
         (texts.OWNER, "owner"),
         (texts.AGENCY, "lead"),
+    )
+
+
+def phone_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text=texts.SHARE_PHONE, request_contact=True)],
+            [KeyboardButton(text=texts.CANCEL_PHONE)],
+        ],
+        resize_keyboard=True,
+        one_time_keyboard=True,
     )
