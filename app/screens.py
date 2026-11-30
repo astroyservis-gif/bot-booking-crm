@@ -10,7 +10,7 @@ async def edit_screen(
 ) -> int:
     try:
         await bot.edit_message_text(
-            chat_id=chat_id, message_id=message_id, text=text, reply_markup=reply_markup
+            chat_id=chat_id, message_id=message_id, text=text, reply_markup=reply_markup,
         )
     except TelegramBadRequest as error:
         reason = error.message.lower()
@@ -29,3 +29,15 @@ async def current_screen(callback: CallbackQuery, state: FSMContext) -> bool:
         isinstance(callback.message, Message)
         and callback.message.message_id == data.get("screen_id")
     )
+
+
+async def show_form(
+    message: Message, bot: Bot, state: FSMContext, next_state,
+    body: str, markup: InlineKeyboardMarkup, **data,
+) -> None:
+    saved = await state.get_data()
+    screen_id = await edit_screen(
+        bot, message.chat.id, saved.get("screen_id", message.message_id), body, markup,
+    )
+    await state.update_data(screen_id=screen_id, **data)
+    await state.set_state(next_state)

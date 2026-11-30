@@ -1,128 +1,90 @@
-from datetime import datetime, timezone
 from html import escape
+from uuid import uuid4
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
-from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 import texts
-from app.database import Database, LeadType
-from app.keyboards import keyboard, main_keyboard
-from app.screens import current_screen, edit_screen
+from app.database import Database
+from app.keyboards import BACK_MENU, keyboard, main_keyboard
+from app.schedule import utc_timestamp
+from app.screens import current_screen, edit_screen, show_form
+from app.services.contacts import valid_contact
 from app.services.notifier import notify_lead
 from app.states import LeadForm
 from config import Settings
 
-
 router = Router()
-router.message.filter(F.chat.type == ChatType.PRIVATE, F.from_user)
-router.callback_query.filter(F.message.chat.type == ChatType.PRIVATE)
-DETAILS_LIMIT = 1200
-CONTACT_LIMIT = 160
-BACK = (texts.BACK_MENU, "menu")
-
-
-def consent_text() -> str:
-    return texts.CONSENT.format(
-        operator=escape(texts.OPERATOR_NAME), withdrawal=escape(texts.CONSENT_WITHDRAWAL)
-    )
-
-
-@router.callback_query(
-    F.data.in_({"lead:client", "lead:dev_demo"}),
-    F.message.func(lambda msg: isinstance(msg, Message)),
+router.message.filter(F.chat.type == ChatType.PRIVATE)
+router.callback_query.filter(
+    F.message.func(lambda msg: isinstance(msg, Message)), F.message.chat.type == ChatType.PRIVATE,
 )
+
+
+@router.callback_query(F.data == "lead")
 async def start(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
     await callback.answer()
-    screen_id = await edit_screen(
-        bot, callback.message.chat.id, callback.message.message_id, texts.ASK_DETAILS,
-        keyboard(BACK),
-    )
-    await state.set_data({"lead_type": callback.data.split(":")[1], "screen_id": screen_id})
-    await state.set_state(LeadForm.details)
+    await state.clear()
+    await show_form(callback.message, bot, state, LeadForm.niche, texts.ASK_NICHE, keyboard(BACK_MENU))
 
 
-@router.message(LeadForm.details)
-async def details(message: Message, state: FSMContext, bot: Bot) -> None:
-    value = (message.text or "").strip()
-    if not value or len(value) > DETAILS_LIMIT:
-        await message.answer(texts.DETAILS_INVALID.format(limit=DETAILS_LIMIT))
+@router.message(LeadForm.niche)
+async def niche(message: Message, state: FSMContext, bot: Bot) -> None:
+    value = " ".join((message.text or "").split())
+    if not 2 <= len(value) <= 500:
+        await message.answer(texts.NICHE_INVALID)
         return
-    data = await state.get_data()
-    screen_id = await edit_screen(
-        bot, message.chat.id, data["screen_id"],
-        texts.ASK_CONSENT.format(consent=consent_text()),
-        keyboard((texts.SHARE_TELEGRAM, "lead:telegram"), (texts.ENTER_CONTACT, "lead:manual"), BACK),
+    await show_form(
+        message, bot, state, LeadForm.consent, texts.LEAD_CONSENT,
+        keyboard((texts.ALLOW_INPUT, "lead:consent"), BACK_MENU), niche=value,
     )
-    await state.update_data(details=value, screen_id=screen_id)
-    await state.set_state(LeadForm.consent)
 
 
-@router.callback_query(LeadForm.consent, F.data == "lead:manual")
-@router.callback_query(LeadForm.confirm_contact, F.data == "lead:change")
-async def ask_contact(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+@router.callback_query(LeadForm.consent, F.data == "lead:consent")
+async def consent(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
     if not await current_screen(callback, state):
         await callback.answer(texts.EXPIRED_BUTTON)
         return
     await callback.answer()
-    screen_id = await edit_screen(
-        bot, callback.message.chat.id, callback.message.message_id,
-        texts.ASK_MANUAL, keyboard(BACK),
-    )
-    await state.update_data(screen_id=screen_id, contact=None)
-    await state.set_state(LeadForm.manual_contact)
+    await show_form(callback.message, bot, state, LeadForm.contact, texts.ASK_CONTACT, keyboard(BACK_MENU))
 
 
-@router.message(LeadForm.manual_contact)
-async def preview_contact(message: Message, state: FSMContext, bot: Bot) -> None:
-    contact = (message.text or "").strip()
-    if not contact or len(contact) > CONTACT_LIMIT:
-        await message.answer(texts.MANUAL_INVALID.format(limit=CONTACT_LIMIT))
+@router.message(LeadForm.contact)
+async def contact(message: Message, state: FSMContext, bot: Bot) -> None:
+    value = valid_contact((message.text or "").strip())
+    if value is None:
+        await message.answer(texts.CONTACT_INVALID)
         return
     data = await state.get_data()
-    screen_id = await edit_screen(
-        bot, message.chat.id, data["screen_id"],
-        texts.CONTACT_PREVIEW.format(consent=consent_text(), contact=escape(contact)),
-        keyboard((texts.SEND_CONTACT, "lead:send"), (texts.CHANGE_CONTACT, "lead:change"), BACK),
+    confirm = f"lead:save:{uuid4().hex}"
+    body = texts.LEAD_PREVIEW.format(
+        niche=escape(data["niche"]), contact=escape(value), consent=texts.LEAD_CONSENT,
     )
-    await state.update_data(contact=contact, screen_id=screen_id)
-    await state.set_state(LeadForm.confirm_contact)
+    await show_form(
+        message, bot, state, LeadForm.confirm, body,
+        keyboard((texts.SUBMIT_LEAD, confirm), BACK_MENU), contact=value, confirm=confirm,
+    )
 
 
-@router.message(StateFilter(LeadForm.consent, LeadForm.confirm_contact))
-async def remind_buttons(message: Message) -> None:
-    await message.answer(texts.USE_LEAD_BUTTONS)
-
-
-@router.callback_query(LeadForm.consent, F.data == "lead:telegram")
-@router.callback_query(LeadForm.confirm_contact, F.data == "lead:send")
+@router.callback_query(LeadForm.confirm, F.data.startswith("lead:save:"))
 async def submit(
     callback: CallbackQuery, state: FSMContext, db: Database, bot: Bot, settings: Settings,
 ) -> None:
-    if not await current_screen(callback, state):
+    data = await state.get_data()
+    if not await current_screen(callback, state) or callback.data != data.get("confirm"):
         await callback.answer(texts.EXPIRED_BUTTON)
         return
     await callback.answer()
-    data = await state.get_data()
     user = callback.from_user
-    if callback.data == "lead:telegram":
-        contact = f"@{user.username}" if user.username else f"tg://user?id={user.id}"
-    else:
-        contact = data["contact"]
-    lead_type: LeadType = data["lead_type"]
-    consent_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    await db.save_user(user.id, user.full_name)
-    lead_id = await db.save_lead(user.id, user.username, lead_type, data["details"], contact, consent_at)
+    consent_at = utc_timestamp()
+    lead_id = await db.save_lead(user.id, user.username, data["niche"], data["contact"], consent_at)
     await state.clear()
     try:
         await edit_screen(
-            bot, callback.message.chat.id, callback.message.message_id, texts.LEAD_SAVED,
-            main_keyboard(user.id in settings.admins),
+            bot, callback.message.chat.id, callback.message.message_id, texts.LEAD_SAVED, main_keyboard(),
         )
     finally:
-        await notify_lead(
-            bot, settings, lead_id, user.id, user.username, lead_type,
-            data["details"], contact, consent_at,
-        )
+        status = await notify_lead(settings, lead_id, user.id, user.username, data["niche"], data["contact"], consent_at)
+        await db.set_lead_notification(lead_id, status)

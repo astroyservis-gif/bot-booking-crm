@@ -1,11 +1,11 @@
 Use Python 3.12+ and aiogram 3.x with asynchronous handlers.
-Keep this template small and keep user-visible messages and button labels in texts.py.
+Keep user-visible messages and button labels in texts.py.
 Use only InlineKeyboardMarkup (no ReplyKeyboardMarkup).
 Use parse_mode="HTML" and escape user-provided text when rendering messages.
 Update interactive screens using edit_text (Bot.edit_message_text when only the message ID is available).
-Require explicit consent under Federal Law No. 152-FZ before collecting contacts. Save consent_at with each new lead.
-Customize the separate consent text for each project's data operator and processing purposes before deployment.
+Require explicit consent under Federal Law No. 152-FZ before collecting contacts and save final consent_at with bookings and leads.
+Customize the consent text for the actual data operator, contact details, and processing purposes before public deployment.
 Read secrets only through config.py. Never commit .env or log tokens.
 Use parameterized SQLite queries and preserve user data in migrations.
-Restrict all admin commands, callbacks and FSM handlers to ADMIN_IDS in private chats.
-Integrations must remain disabled until explicitly configured.
+Allow the demo CRM in private chats. Keep other users' personal bookings out of the demo CRM, analytics, CSV, and webhook.
+Send leads only if both HUB_BOT_TOKEN and HUB_ADMIN_ID are configured.

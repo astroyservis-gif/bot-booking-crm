@@ -1,27 +1,56 @@
+from typing import Annotated
+
+from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from pydantic import Field
 
 import texts
 
-
-def keyboard(*buttons: tuple[str, str]) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=label, callback_data=callback)]
-        for label, callback in buttons
-    ])
+CallbackNumber = Annotated[int, Field(ge=0, le=2**63 - 1)]
+Button = tuple[str, str]
+BACK_MENU = (texts.BACK_MENU, "menu")
 
 
-def main_keyboard(is_admin: bool = False) -> InlineKeyboardMarkup:
-    buttons = [(texts.NEW_LEAD, "lead:client"), (texts.DEV_DEMO, "lead:dev_demo")]
-    if is_admin:
-        buttons.append((texts.ADMIN_PANEL, "admin:panel"))
-    return keyboard(*buttons)
+class BookingChoice(CallbackData, prefix="b"):
+    action: str
+    value: CallbackNumber = 0
 
 
-def admin_keyboard() -> InlineKeyboardMarkup:
+class ClientAction(CallbackData, prefix="visit"):
+    action: str
+    booking_id: CallbackNumber
+    page: CallbackNumber = 0
+
+
+class OwnerAction(CallbackData, prefix="crm"):
+    action: str
+    value: CallbackNumber = 0
+    page: CallbackNumber = 0
+
+
+def button(label: str, data: str | CallbackData) -> InlineKeyboardButton:
+    return InlineKeyboardButton(
+        text=label, callback_data=data if isinstance(data, str) else data.pack(),
+    )
+
+
+def keyboard(*buttons: Button) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[button(label, data)] for label, data in buttons])
+
+
+def grid_keyboard(choices: list[Button], *footer: Button, width: int = 3) -> InlineKeyboardMarkup:
+    buttons = [button(label, data) for label, data in choices]
+    rows = [buttons[index:index + width] for index in range(0, len(buttons), width)]
+    return InlineKeyboardMarkup(
+        inline_keyboard=rows + [[button(label, data)] for label, data in footer],
+    )
+
+
+def main_keyboard() -> InlineKeyboardMarkup:
     return keyboard(
-        (texts.STATS_BUTTON, "admin:stats"),
-        (texts.RECENT_BUTTON, "admin:recent"),
-        (texts.CSV_BUTTON, "admin:csv"),
-        (texts.BROADCAST_BUTTON, "admin:broadcast"),
-        (texts.BACK_MENU, "menu"),
+        (texts.BOOK, "book"),
+        (texts.MY_BOOKINGS, "my"),
+        (texts.STUDIO, "studio"),
+        (texts.OWNER, "owner"),
+        (texts.AGENCY, "lead"),
     )

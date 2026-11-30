@@ -5,7 +5,7 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_PATH: /app/data/bot.sqlite3
+      DATABASE_PATH: /app/data/bookings.sqlite3
     volumes:
       - bot_data:/app/data
     init: true

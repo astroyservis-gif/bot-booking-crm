@@ -1,13 +1,25 @@
 from aiogram.fsm.state import State, StatesGroup
 
 
-class LeadForm(StatesGroup):
-    details = State()
+class BookingForm(StatesGroup):
+    service = State()
+    master = State()
+    day = State()
+    slot = State()
     consent = State()
-    manual_contact = State()
-    confirm_contact = State()
+    name = State()
+    phone = State()
+    confirm = State()
 
 
-class BroadcastForm(StatesGroup):
-    text = State()
+class BlockForm(StatesGroup):
+    master = State()
+    day = State()
+    slot = State()
+
+
+class LeadForm(StatesGroup):
+    niche = State()
+    consent = State()
+    contact = State()
     confirm = State()

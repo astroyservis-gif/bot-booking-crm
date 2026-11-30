@@ -7,7 +7,7 @@ from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage, SimpleEventIsolation
 
 from app.database import Database
-from app.handlers import admin, lead, user
+from app.handlers import admin, booking, lead, user, visits
 from app.middlewares.throttling import CallbackThrottle
 from config import Settings
 
@@ -15,7 +15,7 @@ from config import Settings
 def create_dispatcher() -> Dispatcher:
     dp = Dispatcher(storage=MemoryStorage(), events_isolation=SimpleEventIsolation())
     dp.callback_query.outer_middleware(CallbackThrottle())
-    dp.include_routers(admin.router, user.router, lead.router, user.fallback_router)
+    dp.include_routers(user.router, booking.router, visits.router, admin.router, lead.router, user.fallback_router)
     return dp
 
 

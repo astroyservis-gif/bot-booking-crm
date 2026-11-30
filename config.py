@@ -13,30 +13,15 @@ class Settings(BaseSettings):
     )
 
     bot_token: SecretStr
-    admin_ids: str | list[int] = ""
-    admin_id: int = 0  # Legacy .env files
-    manager_chat_id: int = 0
     hub_bot_token: SecretStr = SecretStr("")
-    dev_admin_id: int = 7598090407
-    database_path: Path = Path("data/bot.sqlite3")
+    hub_admin_id: int | None = None
+    database_path: Path = Path("data/bookings.sqlite3")
     log_level: str = "INFO"
 
-    @field_validator("admin_ids", mode="before")
+    @field_validator("hub_admin_id", mode="before")
     @classmethod
-    def parse_admin_ids(cls, value: str | list[int]) -> list[int]:
-        if isinstance(value, str):
-            value = [int(part.strip()) for part in value.split(",") if part.strip()]
-        if any(user_id <= 0 for user_id in value):
-            raise ValueError("ADMIN_IDS must contain positive Telegram user IDs")
-        return list(dict.fromkeys(value))
-
-    @property
-    def admins(self) -> list[int]:
-        if isinstance(self.admin_ids, list) and self.admin_ids:
-            return self.admin_ids
-        if "admin_ids" not in self.model_fields_set and self.admin_id > 0:
-            return [self.admin_id]
-        return []
+    def empty_admin_id(cls, value):
+        return None if value == "" or value == 0 or value == "0" else value
 
     @field_validator("bot_token", "hub_bot_token")
     @classmethod
@@ -45,7 +30,9 @@ class Settings(BaseSettings):
         if not token and info.field_name == "hub_bot_token":
             return value
         prefix, separator, suffix = token.partition(":")
-        if not separator or not prefix.isdigit() or not suffix or any(c.isspace() for c in token):
+        if not separator or not prefix.isascii() or not prefix.isdigit() or not suffix or any(
+            character.isspace() for character in token
+        ):
             raise ValueError(f"Set {info.field_name.upper()} using a token from @BotFather")
         return value
 
