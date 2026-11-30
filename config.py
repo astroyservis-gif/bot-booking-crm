@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from pydantic import SecretStr, ValidationInfo, field_validator
@@ -15,13 +16,36 @@ class Settings(BaseSettings):
     bot_token: SecretStr
     hub_bot_token: SecretStr = SecretStr("")
     hub_admin_id: int | None = None
+    dev_admin_id: int | None = None
+    developer_username: str = ""
     database_path: Path = Path("data/bookings.sqlite3")
     log_level: str = "INFO"
 
-    @field_validator("hub_admin_id", mode="before")
+    @field_validator("hub_admin_id", "dev_admin_id", mode="before")
     @classmethod
     def empty_admin_id(cls, value):
         return None if value == "" or value == 0 or value == "0" else value
+
+    @property
+    def hub_recipient_id(self) -> int | None:
+        return self.hub_admin_id or self.dev_admin_id
+
+    @property
+    def developer_link(self) -> str | None:
+        if self.developer_username:
+            return f"https://t.me/{self.developer_username}"
+        developer_id = self.dev_admin_id or self.hub_admin_id
+        if developer_id is not None and developer_id > 0:
+            return f"tg://user?id={developer_id}"
+        return None
+
+    @field_validator("developer_username")
+    @classmethod
+    def validate_developer_username(cls, value: str) -> str:
+        username = value.strip().removeprefix("@")
+        if username and not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
+            raise ValueError("Set DEVELOPER_USERNAME to the developer's Telegram username")
+        return username
 
     @field_validator("bot_token", "hub_bot_token")
     @classmethod

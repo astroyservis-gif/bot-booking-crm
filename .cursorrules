@@ -3,9 +3,9 @@ Keep user-visible messages and button labels in texts.py.
 Use InlineKeyboardMarkup for navigation. Use a reply keyboard only to request a Telegram contact or cancel that input.
 Use parse_mode="HTML" and escape user-provided text when rendering messages.
 Update inline navigation screens using edit_text. Send a new phone prompt and a new booking preview after the user's input.
-Require explicit consent under Federal Law No. 152-FZ before collecting contacts and save consent_at with bookings and leads.
+Show the data-processing terms before requesting contacts. Record consent_at when the user accepts the terms or sends their lead contact after seeing the notice.
 Customize the consent text for the actual data operator, contact details, and processing purposes before public deployment.
 Read secrets only through config.py. Never commit .env or log tokens.
 Use parameterized SQLite queries and preserve user data in migrations.
 Allow the demo CRM in private chats. Keep other users' personal bookings out of the demo CRM, analytics, CSV, and webhook.
-Send leads only if both HUB_BOT_TOKEN and HUB_ADMIN_ID are configured.
+Send leads through HUB_BOT_TOKEN to HUB_ADMIN_ID, with DEV_ADMIN_ID as a fallback for existing configuration.

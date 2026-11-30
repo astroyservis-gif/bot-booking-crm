@@ -19,7 +19,6 @@ class BlockForm(StatesGroup):
 
 
 class LeadForm(StatesGroup):
-    niche = State()
-    consent = State()
+    intro = State()
     contact = State()
-    confirm = State()
+    niche = State()
